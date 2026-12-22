@@ -30,14 +30,38 @@ const clock = () => {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 };
-// Main army options for the Plan card, no siege or ships. Units the civ boosts (bonus or unique tech) come first,
-// then the ones with the fewest missing upgrades. A boost only against some targets counts half.
-const boost = (l) => Math.min(2, (l.up || []).reduce((n, u) => n + (u.includes(' vs. ') ? 0.5 : 1), 0));
+// Main army for the Plan card: the units that gain the most from the civ's own bonuses and the team bonuses.
+// A direct boost counts 1; one against some targets, or cheaper, earlier or faster production, 0.5; sight 0.25.
+// The civ's type and missing upgrades only separate units with similar gains. Trash units get their own row.
+// Siege is listed only when something boosts it. Trebuchets never are, nearly everyone has them.
+const weight = (t) => (/line of sight/.test(t) ? 0.25 : / vs\.? |^trains |upgrades$|^early|^free|^from |minimum range|gold per kill/.test(t) && !/doubled/.test(t) ? 0.5 : 1);
+const gain = (l) => [...(l.up || []), ...(l.tu || []).map((b) => b.t)].reduce((n, t) => n + weight(t), 0);
 const MINOR = [602, 215, 39]; // Arson, Squires, Husbandry
-const rank = (l) => lost(l) - 0.5 * l.noT.filter((t) => MINOR.includes(t)).length - (l.tiers > 2) - 1.5 * boost(l);
-const best = (civ, n) => civ.lines
-  .filter((l) => !isWater(l) && l.g !== 'Siege Workshop' && l.noU.length <= (boost(l) ? 1 : 0) && l.noT.length < (boost(l) ? 4 : 3))
-  .sort((a, b) => rank(a) - rank(b) || b.tiers - a.tiers).slice(0, n);
+const SIEGE = 'Siege Workshop';
+const TYPE = {
+  Infantry: (l) => l.g === 'Barracks' || l.c === 'Infantry', Cavalry: (l) => (l.g === 'Stable' && l.k !== 'elephant') || l.c === 'Cavalry',
+  Archer: (l) => l.k === 'archer' || l.c === 'Foot Archer', 'Cavalry Archer': (l) => l.k === 'cavarcher' || l.c === 'Mounted Archer',
+  Camel: (l) => l.k === 'camel' || /Camel|Mameluke/.test(l.n), Elephant: (l) => /^el/.test(l.k) || /Elephant/.test(l.n),
+  Gunpowder: (l) => ['handcannon', 'bbc', 'rocket'].includes(l.k) || /Gun/.test(l.c), Siege: (l) => l.g === SIEGE || /^Siege/.test(l.c),
+};
+const typical = (civ, l) => civ.type.replace('Foot Archer', 'Archer').split(' and ').some((t) => TYPE[t]?.(l));
+const score = (civ, l) => gain(l) + 0.25 * typical(civ, l) + 0.1 * !!l.uu - 0.1 * (lost(l) - 0.5 * l.noT.filter((t) => MINOR.includes(t)).length);
+const usable = (l) => l.uu || (!isWater(l) && !['treb', 'trac'].includes(l.k) && (l.g !== SIEGE || gain(l) >= 0.5)
+  && l.noU.length <= (gain(l) >= 1 ? 1 : 0) && l.noT.length < (gain(l) >= 1 ? 4 : 3));
+// Every land unit with its team boosts; `civs` are the civs whose team bonus applies (the same civ twice does not stack).
+function army(civ, civs) {
+  const tb = [...new Set(civs)].flatMap((c) => (D.civs[c]?.tb || []).map((b) => ({ ...b, c })));
+  return [...civ.uu.filter((u) => u.main).map((u) => ({ ...u, top: u.id, noU: [], uu: true })), ...civ.lines]
+    .map((l) => ({ ...l, trash: l.trash || l.up?.includes('no gold cost'), tu: tb.filter((b) => b.k.some((k) => (l.uu ? l.k.includes(k) : l.k === k))) }))
+    .filter(usable).sort((a, b) => score(civ, b) - score(civ, a));
+}
+// The civ's own two strongest gains as text; team gains as small civ emblems, their text is in the team bonus list below.
+const gains = (l) => {
+  const own = (l.up || []).filter((t) => weight(t) >= 0.5).sort((a, b) => weight(b) - weight(a)).slice(0, 2).map(esc).join(', ');
+  const from = [...new Set(l.tu.filter((b) => weight(b.t) >= 0.5).map((b) => b.c))];
+  return [own, from.length ? `<span class="tm">tim ${from.map((c) => civIcon(c, 'mini')).join('')}</span>` : ''].filter(Boolean).join(' · ');
+};
+const unitName = (l) => l.n || D.units[l.top];
 
 let lock = null;
 async function keepAwake(on) {
@@ -104,10 +128,12 @@ const bonusList = (list) => `<ul class="bonus">${list.map((b) => `<li>${esc(b.t)
 
 function planPage(c, s) {
   const eco = c.bonuses.filter((b) => b.eco), mil = c.bonuses.filter((b) => !b.eco);
-  const mates = s && view === s.me?.civ ? s.mates : [], top = best(c, mates.length ? 4 : 6); // everything on one phone screen
+  const mates = s && view === s.me?.civ ? s.mates : [], all = army(c, [view, ...mates.map((p) => p.civ)]);
+  const top = all.filter((l) => !l.trash).slice(0, mates.length ? 4 : 6), weak = all.filter((l) => l.trash); // everything on one phone screen
   return `${eco.length ? `<h2>Ekonomija</h2>${bonusList(eco)}` : ''}${mil.length ? `<h2>Vojska</h2>${bonusList(mil)}` : ''}
-    <h2>Glavne jedinice</h2><ul class="top">${top.map((l) => `<li class="${lost(l) ? 'near' : 'full'}">${unitIcon(l.top)}<div><b>${esc(D.units[l.top])}</b>${l.up ? `<small class="up">${l.up.map(esc).join(', ')}</small>` : ''}${lost(l) ? `<small>bez ${missing(l).map(esc).join(', ')}</small>` : l.up ? '' : '<small>sve nadogradnje</small>'}</div></li>`).join('')}</ul>
-    <h2>Team bonus</h2><ul class="team"><li class="mine">${civIcon(view)}<div>${esc(c.team)}</div></li>
+    <h2>Glavne jedinice</h2><ul class="top">${top.map((l) => `<li class="${lost(l) ? 'near' : 'full'}">${unitIcon(l.top)}<div><b>${esc(unitName(l))}</b>${l.uu || gains(l) ? `<small class="up">${[l.uu ? '<i>unique</i>' : '', gains(l)].filter(Boolean).join(' · ')}</small>` : ''}${lost(l) ? `<small>bez ${missing(l).map(esc).join(', ')}</small>` : gains(l) ? '' : '<small>sve nadogradnje</small>'}</div></li>`).join('')}</ul>
+    ${weak.length ? `<p class="trash"><b>Trash:</b> ${weak.map((l) => `<span class="${lost(l) ? 'near' : 'full'}">${esc(unitName(l))}</span>`).join(', ')}</p>` : ''}
+    <h2>Team bonus</h2><ul class="team${mates.length ? ' tight' : ''}"><li class="mine">${civIcon(view)}<div>${esc(c.team)}</div></li>
     ${mates.map((p) => `<li style="--c:${esc(p.colorHex)}">${civIcon(p.civ)}<div>${esc(D.civs[p.civ]?.team || 'Civilizacija je skrivena')}</div></li>`).join('')}</ul>`;
 }
 
@@ -116,7 +142,7 @@ function unitsPage(c) {
   const has = new Set(c.lines.map((l) => l.k));
   const none = ['knight', 'camel', 'scout', 'cavarcher', 'mxbow', 'handcannon', 'bbc', 'eagle', 'ram', 'militia'].filter((k) => !has.has(k)).map((k) => D.lines[k].n);
   const groups = [...new Set(lines.map((l) => l.g))];
-  return `<h2>Unique</h2><ul class="uniq">${c.uu.map((u) => `<li>${u.id ? unitIcon(u.id) : ''}<div><b>${esc(u.n)}</b> <span>${esc(u.c)}</span>${u.noT.length ? `<small class="miss">Nema: ${techs(u.noT).map(esc).join(', ')}</small>` : ''}</div></li>`).join('')}
+  return `<h2>Unique</h2><ul class="uniq">${c.uu.map((u) => `<li>${u.id ? unitIcon(u.id) : ''}<div><b>${esc(u.n)}</b> <span>${esc(u.c)}</span>${u.up ? `<small class="up">${u.up.map(esc).join(', ')}</small>` : ''}${u.noT.length ? `<small class="miss">Nema: ${techs(u.noT).map(esc).join(', ')}</small>` : ''}</div></li>`).join('')}
     ${c.ut.map((t) => `<li class="ut"><div><b>${esc(t.n)}</b> ${esc(t.t)}</div></li>`).join('')}</ul>
     <div class="seg" role="group" aria-label="Kopno ili voda"><button data-water="0" aria-pressed="${!water}">Kopno</button><button data-water="1" aria-pressed="${water}">Voda</button></div>
     ${groups.map((g) => `<h3>${esc(g)}</h3><ul class="lines">${lines.filter((l) => l.g === g).map(lineRow).join('')}</ul>`).join('')}

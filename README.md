@@ -2,7 +2,7 @@
 
 Drugi ekran za Age of Empires II: Definitive Edition. Kad ti počne meč, na telefonu se pojavi veliko dugme, a iza njega plan za tvoju civilizaciju:
 
-- **Plan:** bonusi (ekonomija, vojska), glavne jedinice sa pojačanjima civilizacije i team bonusi tvog tima
+- **Plan:** bonusi (ekonomija, vojska), glavne jedinice (one koje najviše dobijaju od bonusa civilizacije i tima), trash i team bonusi
 - **Jedinice:** dokle ide svaka linija i koje nadogradnje joj fale (kopno i voda), unique jedinice i tehnologije
 - **Nadogradnje:** Blacksmith po dobima i šta fali u ostalim zgradama
 - **Timovi:** civilizacije saigrača i protivnika; dodir otvara plan za tu civilizaciju

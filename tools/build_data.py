@@ -62,7 +62,11 @@ UU_CLASS = {
     "Infantry": INF_NO_GAMB, "Foot Archer": ARCH, "Cavalry": CAV, "Mounted Archer": HORSE_ARCH, "Skirmisher": SKIRM,
     "Mounted Skirmisher": HORSE_ARCH, "Ranged Mounted Unit": HORSE_ARCH, "Warship": SHIP,
     "Foot Gunner": [211, 212, 219], "Mounted Gunner": [211, 212, 219, 435, 39], "Siege Cavalry": [377, 435, 39],
+    "Gunpowder Unit": [211, 212, 219], "Siege Gunpowder Unit": SIEGE, "Siege Weapon": SIEGE,
 }
+# Unique units that are not a main army choice (ships, heroes and units already shown as a line are left out too).
+NOT_MAIN = {"Missionary", "Flaming Camel", "Camel Scout"}
+LINE_IDS = {u for l in LINES for t in l[3] for u in t} | set(EXTRA_TOP.values())
 BLACKSMITH = [
     ("Melee attack", [67, 68, 75]), ("Infantry armor", [74, 76, 77]), ("Cavalry armor", [81, 82, 80]),
     ("Archer attack", [199, 200, 201]), ("Archer armor", [211, 212, 219]),
@@ -81,29 +85,66 @@ GROUPS = [
 _INF = ["militia", "spear", "eagle", "champi", "firelancer", "varangian"]
 _STABLE = ["scout", "knight", "camel", "lancer", "heiguang", "shrivamsha", "elephant"]
 _HA = ["cavarcher", "mxbow", "elearcher"]
+_SIEGE = ["ram", "armele", "mangonel", "rocket", "scorpion", "bbc", "trac", "treb"]
+# "@..." keys stand for unique units, by class.
+UU_KEYS = {
+    "Infantry": ["@inf"], "Foot Archer": ["@foot"], "Skirmisher": ["@foot"], "Cavalry": ["@cav"], "Mounted Archer": ["@cav", "@ha"],
+    "Mounted Skirmisher": ["@cav"], "Ranged Mounted Unit": ["@cav"], "Mounted Gunner": ["@cav", "@gun"], "Foot Gunner": ["@foot", "@gun"],
+    "Gunpowder Unit": ["@foot", "@gun"], "Siege Gunpowder Unit": ["@gun", "@siege"], "Siege Weapon": ["@siege"], "Siege Cavalry": ["@cav", "@siege"],
+}
+UU_EXTRA = {"Camel Archer": ["@camel"], "Mameluke": ["@camel"], "War Elephant": ["@ele"], "Ballista Elephant": ["@ele"]}
 SUBJECTS = [
     (r"Spearman- and Militia-line", ["spear", "militia"]), (r"Militia-line", ["militia"]), (r"Spearman-(line)?", ["spear"]),
     (r"Eagle Warriors", ["eagle"]), (r"Champi Warriors", ["champi"]), (r"Fire Lancers", ["firelancer"]), (r"Varangian Guards", ["varangian"]),
     (r"Hei Guang Cavalry", ["heiguang"]), (r"Scout Cavalry-line", ["scout"]), (r"Knight-line", ["knight"]), (r"Steppe Lancers", ["lancer"]),
-    (r"Camel (Units|Riders)", ["camel"]), (r"Battle Elephants", ["elephant"]), (r"Elephant Archers", ["elearcher"]),
-    (r"Elephant Units", ["elephant", "elearcher"]), (r"Cavalry Archers", ["cavarcher"]), (r"Mounted Crossbowmen", ["mxbow"]),
-    (r"Mounted Archers", _HA), (r"Mounted Units", _STABLE + _HA), (r"Stable Units", _STABLE), (r"Cavalry", _STABLE),
-    (r"Archery Range Units", ["archer", "skirm", "slinger", "handcannon"] + _HA), (r"Archer-line", ["archer"]), (r"Foot Archers", ["archer"]),
-    (r"Skirmisher(s|-line)", ["skirm"]), (r"Slingers", ["slinger"]), (r"Hand Cannoneers", ["handcannon"]), (r"Gunpowder Units", ["handcannon"]),
-    (r"Ranged Soldiers", ["archer", "skirm", "slinger", "handcannon"]), (r"Barracks Units", _INF), (r"Infantry", _INF),
-    (r"Foot Soldiers", _INF + ["archer", "skirm", "slinger", "handcannon"]),
+    (r"Camel (Units|Riders|(?=and Elephant))", ["camel", "@camel"]), (r"Battle Elephants", ["elephant"]), (r"Elephant Archers", ["elearcher"]),
+    (r"Elephant Units", ["elephant", "elearcher", "@ele"]), (r"Cavalry Archers", ["cavarcher"]), (r"Mounted Crossbowmen", ["mxbow"]),
+    (r"Mounted Archers", _HA + ["@ha"]), (r"Mounted Units", _STABLE + _HA + ["@cav"]), (r"Stable Units", _STABLE), (r"Cavalry", _STABLE + ["@cav"]),
+    (r"Archery Range Units", ["archer", "skirm", "slinger", "handcannon"] + _HA), (r"Archer-line", ["archer"]), (r"Foot Archers", ["archer", "@foot"]),
+    (r"Skirmisher(s|-line)", ["skirm"]), (r"Slingers", ["slinger"]), (r"Hand Cannoneers", ["handcannon"]), (r"Gunpowder Units", ["handcannon", "bbc", "@gun"]),
+    (r"Ranged Soldiers", ["archer", "skirm", "slinger", "handcannon", "@foot"]), (r"Barracks Units", _INF), (r"Infantry", _INF + ["@inf"]),
+    (r"Foot Soldiers", _INF + ["archer", "skirm", "slinger", "handcannon", "@inf", "@foot"]),
+    (r"Siege Weapons", _SIEGE + ["@siege"]), (r"Siege Workshop Units", [k for k in _SIEGE if k != "treb"]), (r"Scorpions", ["scorpion"]),
+    (r"Mangonel-line", ["mangonel"]), (r"Rocket Carts", ["rocket"]), (r"Bombard Cannons", ["bbc"]), (r"Traction Trebuchets", ["trac"]),
+    (r"Trebuchets", ["treb"]),
 ]
 # Things that do not make the unit itself better or cheaper.
-NOT_A_BOOST = re.compile(r"line of sight|\btrain|\bupgrades?\b(?! effects)|technolog|work \+|available|population|vs\. buildings|Villagers affected|heals allied|garrison", re.I)
+NOT_A_BOOST = re.compile(r"line of sight|\btrain|\bupgrades?\b(?! effects)|technolog|work \+|available|population|vs\. buildings|Villagers affected|\bheals? |garrison", re.I)
 EFFECT = re.compile(r"(\+\d|-\d|costs? |gold cost|attacks? |attacking|moves? |regenerates? |deals? |fires? |receives? |reflects? |gains? |armor upgrade effects|no minimum range|generates? )")
+
+# Smaller benefits: faster production, sight, damage to buildings. The app gives them less weight.
+BUILDING = {"Barracks": _INF, "Stables": _STABLE, "Archery Ranges": ["archer", "skirm", "slinger", "handcannon"] + _HA,
+            "Siege Workshops": [k for k in _SIEGE if k != "treb"]}
+SMALL = [(r"\btrain(?: and upgrade)? (\+\d+%) faster", r"trains \1 faster"), (r"(\+\d+) line of sight", r"\1 line of sight"),
+         (r"(\+\d+ attack) vs\. buildings", r"\1 vs. buildings")]
 
 # Bonuses the text rules cannot read. Checked: a changed wording after a patch prints a warning.
 MANUAL_BOOSTS = {
-    "Khitans": [("Melee attack upgrade effects are doubled", _INF + _STABLE, "melee upgrades doubled")],
-    "Varangians": [("Bloodlines and Caravan effects +50%", _STABLE + _HA, "Bloodlines +50%")],
+    "Armenians": [("Spearman- and Militia-line upgrades", ["spear", "militia"], "early upgrades")],
+    "Berbers": [("Team Castles work +25% faster", ["Camel Archer"], "trains +25% faster")],
+    "Bohemians": [("Chemistry and Hand Cannoneer available in Castle Age", ["handcannon"], "early (Castle Age)")],
+    "Bulgarians": [("Militia-line upgrades free", ["militia"], "free upgrades")],
+    "Burgundians": [("Stable technologies cost -50%", _STABLE, "cheaper upgrades"), ("Cavalier upgrade available in Castle Age", ["knight"], "early Cavalier")],
+    "Danes": [("Barracks and Siege Workshop upgrades cost -66% gold", _INF + _SIEGE, "cheaper upgrades")],
+    "Dravidians": [("Barracks technologies cost -50%", _INF, "cheaper upgrades")],
+    "Goths": [("Huskarls can be trained at Barracks", ["Huskarl"], "from Barracks"), ("Barracks work +100% faster", ["Huskarl"], "trains +100% faster")],
+    "Huns": [("Tarkans can be trained at Stables", ["Tarkan"], "from Stables")],
+    "Koreans": [("Archer armor and tower upgrades free", ["archer", "skirm", "handcannon", "cavarcher", "@foot", "@ha"], "free armor upgrades")],
+    "Magyars": [("Melee attack upgrades free", _INF + _STABLE + ["@inf", "@cav"], "free attack upgrades")],
+    "Malay": [("Infantry armor upgrades free", _INF + ["@inf"], "free armor upgrades")],
+    "Mapuche": [("Team Castle Unique Units and Bolas Riders cost -15%", ["Kona"], "-15% cost")],
+    "Poles": [("Bloodlines and Scout Cavalry-line upgrades cost -50% food", ["scout"], "cheaper upgrades")],
+    "Tatars": [("Thumb Ring, Parthian Tactics free", ["cavarcher", "archer"], "free Thumb Ring")],
+    "Tupi": [("Archery Range and Barracks upgrades cost -50% food", _INF + ["archer", "skirm", "slinger", "handcannon"], "cheaper upgrades")],
+    "Mongols": [("Cavalry Archers attack +25% faster", ["Mangudai"], "+25% attack speed")],  # the bonus also covers Mangudai
+    "Jurchens": [("Siege Engineers available in Castle Age", _SIEGE, "early Siege Engineers"),
+                 ("Rocket Carts, Grenadiers and Lou Chuans detonate", ["rocket", "Grenadier"], "extra explosions")],
+    "Ethiopians": [("Siege Workshop Units' blast radius increased", ["ram", "mangonel"], "bigger blast radius")],
+    "Khitans": [("Melee attack upgrade effects are doubled", _INF + _STABLE + ["@inf"], "melee upgrades doubled")],
+    "Varangians": [("Bloodlines and Caravan effects +50%", _STABLE + _HA + ["@cav"], "Bloodlines +50%")],
     "Lithuanians": [("Each garrisoned Relic provides +1 attack to Knight-line", ["knight"], "+1 attack per Relic (max +4)")],
-    "Romans": [("Militia-line, Knight-line, and Centurions train +50% faster and receive a charge attack", ["militia", "knight"], "charge attack")],
-    "Turks": [("Scout Cavalry-line +1 pierce armor and upgrades free", ["scout"], "+1 pierce armor")],
+    "Romans": [("Militia-line, Knight-line, and Centurions train +50% faster and receive a charge attack", ["militia", "knight", "Centurion"], "charge attack")],
+    "Turks": [("Scout Cavalry-line +1 pierce armor and upgrades free", ["scout"], "+1 pierce armor"), ("Scout Cavalry-line +1 pierce armor and upgrades free", ["scout"], "free upgrades")],
 }
 
 # Shorter wording, so a boost fits next to a unit icon on a phone.
@@ -118,7 +159,8 @@ SHORTER = [
     (r"^deals? (trample|poison) damage", r"\1 damage"), (r"^deals? (\+[\d/]+% bonus damage)", r"\1"),
     (r"^fires? (an )?additional projectiles?", "extra projectile"), (r"^fire more accurately at moving targets", "more accurate"),
     (r"^deals? (.*)pass through damage", r"\1pass-through damage"), (r"^armor upgrade effects are doubled", "armor upgrades doubled"),
-    (r"^attacks ignore armor", "ignore armor"),
+    (r"^attacks ignore armor", "ignore armor"), (r"^generate \+3 gold when defeating.*", "+3 gold per kill"),
+    (r"^deal fire damage to ships and buildings", "fire damage vs. buildings"), (r", fire additional projectiles", ", extra projectiles"),
 ]
 
 PASTURE = {14: 1014, 13: 1013, 12: 1012}  # Khitans use Pastures instead of Farms
@@ -131,7 +173,35 @@ MIL_FIRST = re.compile(r"each garrisoned relic|villagers affected by infantry|bl
                        r"settlements can train|mounted units generate|varangian guards attack|town centers \+3 range", re.I)
 
 
-def boosts(text):
+def subjects(who, uu_names=()):
+    """Line keys and unique unit names a phrase is about."""
+    skip = " ".join(re.findall(r"except ([^)]*)\)", who))
+    who, keys = re.sub(r"\([^)]*\)", "", who), []
+    for n in uu_names:
+        if re.search(n[:-3] + "(man|men)s?" if n.endswith("man") else n, who, re.I):
+            keys.append(n)
+    for pat, ks in SUBJECTS:
+        if re.search(pat, who, re.I):
+            who = re.sub(pat, "", who, flags=re.I)
+            keys += [k for k in ks if k not in keys]
+    drop = {k for pat, ks in SUBJECTS if re.search(pat, skip, re.I) for k in ks}
+    return [k for k in keys if k not in drop]
+
+
+def small_boosts(text, uu_names=()):
+    out, last = [], []
+    if m := re.match(r"(Barracks|Stables|Archery Ranges|Siege Workshops) work (\+\d+%) faster", text):
+        return [(BUILDING[m[1]], f"trains {m[2]} faster")]
+    for clause in re.split(r";\s*", text):
+        for pat, eff in SMALL:
+            if m := re.search(pat, clause):
+                keys = subjects(clause[:m.start()], uu_names) or (last if not clause[:m.start()].strip() else [])
+                if keys: out.append((keys, m.expand(eff)))
+        last = subjects(clause, uu_names) or last
+    return out
+
+
+def boosts(text, uu_names=()):
     """[(line keys, short effect)] for one bonus, e.g. 'Mounted Units +20% HP starting in Feudal Age' -> '+20% HP'."""
     out = []
     for clause in re.split(r";\s*", text):
@@ -140,16 +210,7 @@ def boosts(text):
         m = EFFECT.search(re.sub(r"\([^)]*\)", lambda x: " " * len(x.group()), clause))
         if not m:
             continue
-        who, eff = clause[:m.start()], clause[m.start():]
-        skip, keys = " ".join(re.findall(r"except ([^)]*)\)", who)), []
-        who = re.sub(r"\([^)]*\)", "", who)
-        for pat, ks in SUBJECTS:
-            if re.search(pat, who, re.I):
-                who = re.sub(pat, "", who, flags=re.I)
-                keys += [k for k in ks if k not in keys]
-        for pat, ks in SUBJECTS:
-            if re.search(pat, skip, re.I):
-                keys = [k for k in keys if k not in ks]
+        keys, eff = subjects(clause[:m.start()], uu_names), clause[m.start():]
         eff = re.sub(r"\s*\([^)]*\)| and are .*", "", eff)
         eff = re.sub(r"gold cost (is )?replaced by additional \w+ cost", "no gold cost", eff)
         eff = re.sub(r"\s+(starting )?in (Dark|Feudal|Castle|Imperial)[/\w ]*Age$", "", eff).strip()
@@ -226,6 +287,8 @@ def main():
             missing_tiers = [t[0] for t, g in zip(tiers, got) if g is None]
             lines.append({"k": key, "g": group, "top": top, "tiers": len(tiers), "have": sum(g is not None for g in got),
                           "noU": missing_tiers, "noT": [t for t in need if t not in techs]})
+            if not D["Unit"][str(top)]["Cost"].get("Gold"):
+                lines[-1]["trash"] = 1
             used_u.add(top); used_u.update(missing_tiers); used_t.update(need)
         uus = []
         for nm, cls in re.findall(r"([^,(]+?)\s*\(([^)]+)\)", h["units"]):
@@ -234,14 +297,23 @@ def main():
             base = [u for u in ids if not name("Unit", u).startswith("Elite")]
             uid = min(base) if base else None
             need = UU_CLASS.get(cls, [])
-            uus.append({"id": uid, "n": nm, "c": cls, "noT": [t for t in need if t not in techs]})
+            uu = {"id": uid, "n": nm, "c": cls, "noT": [t for t in need if t not in techs]}
+            if uid not in LINE_IDS and nm not in NOT_MAIN and cls not in ("Warship", "Hero"):
+                uu["main"] = 1
+                if cls not in UU_CLASS: print("unknown unique unit class:", civ, nm, cls, file=sys.stderr)
+            if uid and not D["Unit"][str(uid)]["Cost"].get("Gold"):
+                uu["trash"] = 1
+            uus.append(uu)
             if uid: used_u.add(uid)
             else: print("no unit id:", civ, nm, file=sys.stderr)
         uts = [dict(zip(("n", "t"), m.groups())) if (m := re.match(r"(.+?)\s*\((.+)\)$", x)) else {"n": x, "t": ""} for x in h["techs"]]
         have = lambda t: (PASTURE[t] if t in PASTURE and 1012 in techs else t) in techs
         no = [t for _, g in BLACKSMITH + GROUPS for t in g if not have(t)]
         texts = h["bonuses"] + [t["t"] for t in uts]
-        found = [b for text in texts for b in boosts(text)]
+        own = [u["n"] for u in uus]
+        found = [b for text in texts for b in boosts(text, own) + small_boosts(text, own)]
+        for u in uus:
+            u["k"] = [u["n"], *UU_KEYS.get(u["c"], []), *UU_EXTRA.get(u["n"], [])]
         for start, keys, eff in MANUAL_BOOSTS.get(civ, []):
             if any(t.startswith(start) for t in texts): found.append((keys, eff))
             else: print("manual boost no longer matches:", civ, start, file=sys.stderr)
@@ -250,9 +322,15 @@ def main():
                 for l in lines:
                     if l["k"] in keys and eff not in l.setdefault("up", []):
                         l["up"].append(eff)
+                for u in uus:
+                    if set(u["k"]) & set(keys) and eff not in u.setdefault("up", []):
+                        u["up"].append(eff)
+        for x in lines + uus:  # drop the empty lists setdefault left behind
+            if not x.get("up"): x.pop("up", None)
         civs[v["name_string_id"] and civ.lower()] = {
             "name": s[str(v["name_string_id"])], "type": h["type"].replace(" civilization", ""), "bonuses": bonuses,
-            "uu": uus, "ut": uts, "team": h["team"], "lines": lines, "no": no,
+            "uu": uus, "ut": uts, "team": h["team"], "tb": [{"k": k, "t": e} for k, e in boosts(h["team"]) + small_boosts(h["team"])]
+            + ([{"k": ["scorpion"], "t": "less minimum range"}] if h["team"].startswith("Scorpions minimum range") else []), "lines": lines, "no": no,
         }
     for _, g in BLACKSMITH + GROUPS:
         used_t.update(g)

@@ -84,6 +84,12 @@ small { font-size: 14px; line-height: 1.25; }
 small.up { color: var(--text) !important; font-weight: 600; }
 .top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
 .top li { display: flex; align-items: flex-start; gap: 8px; }
+.top .tm { color: #8fc7ff; white-space: nowrap; }
+.top .mini { display: inline-block; width: 16px; height: 16px; margin: -2px 0 -2px 3px; vertical-align: middle; }
+.top i { font-style: normal; font-weight: 400; color: var(--soft); }
+.trash { margin: 8px 0 0; font-size: 15px; line-height: 1.25; }
+.trash b { font: 600 17px/1 var(--head); color: var(--soft); }
+.trash .full { color: var(--ok); } .trash .near { color: var(--near); }
 .top b { display: block; font: 600 18px/1.05 var(--head); }
 .top small { display: block; font-size: 13.5px; line-height: 1.1; }
 .team li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 3px 0 3px 8px; border-left: 4px solid var(--c, var(--me)); margin-bottom: 4px; line-height: 1.2; }
@@ -133,3 +139,6 @@ small.up { color: var(--text) !important; font-weight: 600; }
   .plan .tabs { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #big .pulse { animation: none !important; } }
+/* Team game: keep the whole Plan on one phone screen. */
+.team.tight li { padding-top: 2px; padding-bottom: 2px; min-height: 0; margin: 3px 0; font-size: 15px; line-height: 1.15; }
+.team.tight img, .team.tight .noicon { width: 24px; height: 24px; }

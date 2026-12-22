@@ -77,6 +77,50 @@ GROUPS = [
     ("Market", [23, 17, 48, 15]),
     ("Dock", [374, 375, 373, 65, 907, 908, 909, 910]),
 ]
+# Which unit lines a bonus text talks about. Longer names first: a matched name is removed before the next is tried.
+_INF = ["militia", "spear", "eagle", "champi", "firelancer", "varangian"]
+_STABLE = ["scout", "knight", "camel", "lancer", "heiguang", "shrivamsha", "elephant"]
+_HA = ["cavarcher", "mxbow", "elearcher"]
+SUBJECTS = [
+    (r"Spearman- and Militia-line", ["spear", "militia"]), (r"Militia-line", ["militia"]), (r"Spearman-(line)?", ["spear"]),
+    (r"Eagle Warriors", ["eagle"]), (r"Champi Warriors", ["champi"]), (r"Fire Lancers", ["firelancer"]), (r"Varangian Guards", ["varangian"]),
+    (r"Hei Guang Cavalry", ["heiguang"]), (r"Scout Cavalry-line", ["scout"]), (r"Knight-line", ["knight"]), (r"Steppe Lancers", ["lancer"]),
+    (r"Camel (Units|Riders)", ["camel"]), (r"Battle Elephants", ["elephant"]), (r"Elephant Archers", ["elearcher"]),
+    (r"Elephant Units", ["elephant", "elearcher"]), (r"Cavalry Archers", ["cavarcher"]), (r"Mounted Crossbowmen", ["mxbow"]),
+    (r"Mounted Archers", _HA), (r"Mounted Units", _STABLE + _HA), (r"Stable Units", _STABLE), (r"Cavalry", _STABLE),
+    (r"Archery Range Units", ["archer", "skirm", "slinger", "handcannon"] + _HA), (r"Archer-line", ["archer"]), (r"Foot Archers", ["archer"]),
+    (r"Skirmisher(s|-line)", ["skirm"]), (r"Slingers", ["slinger"]), (r"Hand Cannoneers", ["handcannon"]), (r"Gunpowder Units", ["handcannon"]),
+    (r"Ranged Soldiers", ["archer", "skirm", "slinger", "handcannon"]), (r"Barracks Units", _INF), (r"Infantry", _INF),
+    (r"Foot Soldiers", _INF + ["archer", "skirm", "slinger", "handcannon"]),
+]
+# Things that do not make the unit itself better or cheaper.
+NOT_A_BOOST = re.compile(r"line of sight|\btrain|\bupgrades?\b(?! effects)|technolog|work \+|available|population|vs\. buildings|Villagers affected|heals allied|garrison", re.I)
+EFFECT = re.compile(r"(\+\d|-\d|costs? |gold cost|attacks? |attacking|moves? |regenerates? |deals? |fires? |receives? |reflects? |gains? |armor upgrade effects|no minimum range|generates? )")
+
+# Bonuses the text rules cannot read. Checked: a changed wording after a patch prints a warning.
+MANUAL_BOOSTS = {
+    "Khitans": [("Melee attack upgrade effects are doubled", _INF + _STABLE, "melee upgrades doubled")],
+    "Varangians": [("Bloodlines and Caravan effects +50%", _STABLE + _HA, "Bloodlines +50%")],
+    "Lithuanians": [("Each garrisoned Relic provides +1 attack to Knight-line", ["knight"], "+1 attack per Relic (max +4)")],
+    "Romans": [("Militia-line, Knight-line, and Centurions train +50% faster and receive a charge attack", ["militia", "knight"], "charge attack")],
+    "Turks": [("Scout Cavalry-line +1 pierce armor and upgrades free", ["scout"], "+1 pierce armor")],
+}
+
+# Shorter wording, so a boost fits next to a unit icon on a phone.
+SHORTER = [
+    (r"cost -5% per Town Center or Castle controlled", "up to -20% cost"), (r"^costs? (-[\d/]+%)(.*)", r"\1\2 cost"),
+    (r"(-[\d/]+%) (gold|wood) cost", r"\1 \2"), (r"^attacks? (\+\d+%) faster( and generate.*)?", r"\1 attack speed"),
+    (r"^moves? (.+) faster", r"\1 speed"), (r"\+(\d) melee/\+(\d) pierce armor", r"+\1/+\2 armor"),
+    (r"^regenerates? (.+) HP per minute", r"\1 HP/min regen"), (r"^regenerates HP in combat", "HP regen in combat"),
+    (r"^receive -(\d+%) bonus damage", r"-\1 bonus damage taken"), (r"^receive -3 damage from Mounted Units", "-3 damage from Mounted"),
+    (r"^reflect 25% melee damage.*", "reflect 25% melee"), (r"^gain additional armor when massed", "more armor in groups"),
+    (r"^gain additional HP when near each other", "more HP in groups"), (r"^deal more damage as they lose HP", "stronger at low HP"),
+    (r"^deals? (trample|poison) damage", r"\1 damage"), (r"^deals? (\+[\d/]+% bonus damage)", r"\1"),
+    (r"^fires? (an )?additional projectiles?", "extra projectile"), (r"^fire more accurately at moving targets", "more accurate"),
+    (r"^deals? (.*)pass through damage", r"\1pass-through damage"), (r"^armor upgrade effects are doubled", "armor upgrades doubled"),
+    (r"^attacks ignore armor", "ignore armor"),
+]
+
 PASTURE = {14: 1014, 13: 1013, 12: 1012}  # Khitans use Pastures instead of Farms
 
 ECO = re.compile(r"villager|forager|shepherd|hunt|lumber|miner|mining|farm|mill|fisher|fishing|fish trap|gather|town center|livestock|"
@@ -85,6 +129,35 @@ ECO = re.compile(r"villager|forager|shepherd|hunt|lumber|miner|mining|farm|mill|
 MIL_FIRST = re.compile(r"each garrisoned relic|villagers affected by infantry|bloodlines and caravan|villagers regenerate|"
                        r"enemy town centers|town centers \+10 garrison|foot soldiers cost|first fortified church|"
                        r"settlements can train|mounted units generate|varangian guards attack|town centers \+3 range", re.I)
+
+
+def boosts(text):
+    """[(line keys, short effect)] for one bonus, e.g. 'Mounted Units +20% HP starting in Feudal Age' -> '+20% HP'."""
+    out = []
+    for clause in re.split(r";\s*", text):
+        if NOT_A_BOOST.search(clause):
+            continue
+        m = EFFECT.search(re.sub(r"\([^)]*\)", lambda x: " " * len(x.group()), clause))
+        if not m:
+            continue
+        who, eff = clause[:m.start()], clause[m.start():]
+        skip, keys = " ".join(re.findall(r"except ([^)]*)\)", who)), []
+        who = re.sub(r"\([^)]*\)", "", who)
+        for pat, ks in SUBJECTS:
+            if re.search(pat, who, re.I):
+                who = re.sub(pat, "", who, flags=re.I)
+                keys += [k for k in ks if k not in keys]
+        for pat, ks in SUBJECTS:
+            if re.search(pat, skip, re.I):
+                keys = [k for k in keys if k not in ks]
+        eff = re.sub(r"\s*\([^)]*\)| and are .*", "", eff)
+        eff = re.sub(r"gold cost (is )?replaced by additional \w+ cost", "no gold cost", eff)
+        eff = re.sub(r"\s+(starting )?in (Dark|Feudal|Castle|Imperial)[/\w ]*Age$", "", eff).strip()
+        for a, b in SHORTER:
+            eff = re.sub(a, b, eff)
+        if keys:
+            out.append((keys, eff))
+    return out
 
 
 def get(path, binary=False):
@@ -167,6 +240,16 @@ def main():
         uts = [dict(zip(("n", "t"), m.groups())) if (m := re.match(r"(.+?)\s*\((.+)\)$", x)) else {"n": x, "t": ""} for x in h["techs"]]
         have = lambda t: (PASTURE[t] if t in PASTURE and 1012 in techs else t) in techs
         no = [t for _, g in BLACKSMITH + GROUPS for t in g if not have(t)]
+        texts = h["bonuses"] + [t["t"] for t in uts]
+        found = [b for text in texts for b in boosts(text)]
+        for start, keys, eff in MANUAL_BOOSTS.get(civ, []):
+            if any(t.startswith(start) for t in texts): found.append((keys, eff))
+            else: print("manual boost no longer matches:", civ, start, file=sys.stderr)
+        if found:
+            for keys, eff in found:
+                for l in lines:
+                    if l["k"] in keys and eff not in l.setdefault("up", []):
+                        l["up"].append(eff)
         civs[v["name_string_id"] and civ.lower()] = {
             "name": s[str(v["name_string_id"])], "type": h["type"].replace(" civilization", ""), "bonuses": bonuses,
             "uu": uus, "ut": uts, "team": h["team"], "lines": lines, "no": no,

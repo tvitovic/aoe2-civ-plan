@@ -21,6 +21,7 @@ let demo = false, page = 0, water = false;
 const civIcon = (c, cls = 'civ') => (D.civs[c] ? `<img class="${cls}" src="img/civ/${c}.png" alt="">` : `<span class="${cls} noicon">?</span>`);
 const unitIcon = (id) => `<img class="unit" src="img/unit/${id}.png" alt="" onerror="this.style.visibility='hidden'">`;
 const techs = (ids) => ids.map((t) => D.techs[t]);
+const missing = (l) => [...l.noU.map((u) => D.units[u]), ...techs(l.noT)];
 const lost = (l) => l.noU.length + l.noT.length;
 const isWater = (l) => l.g === 'Dock';
 const myId = () => (demo ? DEMO_ID : player?.id);
@@ -29,11 +30,13 @@ const clock = () => {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 };
-// Most developed land units: last tier reached, fewest missing upgrades, full lines before single-step units, siege last.
-// Trebuchets are left out, nearly everyone has them.
-const rank = (l) => lost(l) - (l.tiers > 2) + (l.g === 'Siege Workshop');
+// Main army options for the Plan card, no siege or ships. Units the civ boosts (bonus or unique tech) come first,
+// then the ones with the fewest missing upgrades. A boost only against some targets counts half.
+const boost = (l) => Math.min(2, (l.up || []).reduce((n, u) => n + (u.includes(' vs. ') ? 0.5 : 1), 0));
+const MINOR = [602, 215, 39]; // Arson, Squires, Husbandry
+const rank = (l) => lost(l) - 0.5 * l.noT.filter((t) => MINOR.includes(t)).length - (l.tiers > 2) - 1.5 * boost(l);
 const best = (civ, n) => civ.lines
-  .filter((l) => !isWater(l) && !l.noU.length && !['treb', 'trac'].includes(l.k) && l.noT.length < 3)
+  .filter((l) => !isWater(l) && l.g !== 'Siege Workshop' && l.noU.length <= (boost(l) ? 1 : 0) && l.noT.length < (boost(l) ? 4 : 3))
   .sort((a, b) => rank(a) - rank(b) || b.tiers - a.tiers).slice(0, n);
 
 let lock = null;
@@ -92,10 +95,10 @@ function pick() {
 }
 
 const lineRow = (l) => {
-  const miss = [...l.noU.map((u) => D.units[u]), ...techs(l.noT)];
+  const miss = missing(l);
   const pips = Array.from({ length: l.tiers }, (_, i) => `<i class="${i < l.have ? 'on' : ''}"></i>`).join('');
   return `<li class="${miss.length ? (l.noU.length || miss.length > 2 ? 'weak' : 'near') : 'full'}">${unitIcon(l.top)}<div><b>${esc(D.units[l.top])}</b>${l.tiers > 1 ? `<span class="pips">${pips}</span>` : ''}
-    ${miss.length ? `<small>Nema: ${miss.map(esc).join(', ')}</small>` : ''}</div></li>`;
+    ${l.up ? `<small class="up">${l.up.map(esc).join(', ')}</small>` : ''}${miss.length ? `<small>Nema: ${miss.map(esc).join(', ')}</small>` : ''}</div></li>`;
 };
 const bonusList = (list) => `<ul class="bonus">${list.map((b) => `<li>${esc(b.t)}</li>`).join('')}</ul>`;
 
@@ -103,7 +106,7 @@ function planPage(c, s) {
   const eco = c.bonuses.filter((b) => b.eco), mil = c.bonuses.filter((b) => !b.eco);
   const mates = s && view === s.me?.civ ? s.mates : [], top = best(c, mates.length ? 4 : 6); // everything on one phone screen
   return `${eco.length ? `<h2>Ekonomija</h2>${bonusList(eco)}` : ''}${mil.length ? `<h2>Vojska</h2>${bonusList(mil)}` : ''}
-    <h2>Najrazvijenije jedinice</h2><ul class="top">${top.map((l) => `<li class="${lost(l) ? 'near' : 'full'}">${unitIcon(l.top)}<div><b>${esc(D.units[l.top])}</b><small>${lost(l) ? `bez ${techs(l.noT).map(esc).join(', ')}` : 'sve nadogradnje'}</small></div></li>`).join('')}</ul>
+    <h2>Glavne jedinice</h2><ul class="top">${top.map((l) => `<li class="${lost(l) ? 'near' : 'full'}">${unitIcon(l.top)}<div><b>${esc(D.units[l.top])}</b>${l.up ? `<small class="up">${l.up.map(esc).join(', ')}</small>` : ''}${lost(l) ? `<small>bez ${missing(l).map(esc).join(', ')}</small>` : l.up ? '' : '<small>sve nadogradnje</small>'}</div></li>`).join('')}</ul>
     <h2>Team bonus</h2><ul class="team"><li class="mine">${civIcon(view)}<div>${esc(c.team)}</div></li>
     ${mates.map((p) => `<li style="--c:${esc(p.colorHex)}">${civIcon(p.civ)}<div>${esc(D.civs[p.civ]?.team || 'Civilizacija je skrivena')}</div></li>`).join('')}</ul>`;
 }
